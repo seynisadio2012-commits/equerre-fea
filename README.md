@@ -93,13 +93,10 @@ equerre-fea/
 │   └── L_bracket.FCStd
 ├── scripts/
 │   ├── parametric_calculation.FCMacro
-│   ├── post_processing_results.py
-│   └── verification/              (facultatif : check_8_60_40.FCMacro, inspect_constraints.FCMacro)
+│   └── post_processing_results.py
 ├── results/
-│   ├── export_full.txt            (+ export_thickness.txt, export_leg.txt, ...)
-│   ├── post_processing/           (figures PNG + pareto_export.txt)
-│   ├── stress_images/             (captures FreeCAD Stress_*.png)
-│   └── verification_8_60_40/      (inspection_contraintes.txt, résumé nettoyé)
+│   ├── export_full.txt            (+ export_thickness.txt, export_leg.txt, ...)  
+│   └── post_processing/           (figures PNG + pareto_export.txt)
 ├── ansys/                         (captures ANSYS : conditions, déformée, von Mises, GIF)
 └── docs/
     ├── rapport_equerre_parametrique.pdf
