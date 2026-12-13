@@ -1,0 +1,123 @@
+import os
+import time
+import numpy as np
+import FreeCAD as App
+import FreeCADGui
+import Fem
+import femresult.resulttools
+from feminout import importVTKResults
+from femtools.ccxtools import FemToolsCcx
+from femmesh.gmshtools import GmshTools
+
+# --- Paramètres de l'étude (en mm) ---
+thickness = [5, 8, 10]
+leg_length = [60, 90, 120]
+width = [40, 50, 60]
+
+doc = App.ActiveDocument
+if not doc.FileName:
+    raise RuntimeError("Enregistre d'abord le document FreeCAD (.FCStd) avant de lancer la macro.")
+
+RESULTS_DIR = os.path.abspath(os.path.join(os.path.dirname(doc.FileName), "..", "results"))
+os.makedirs(RESULTS_DIR, exist_ok=True)
+
+thickness_full, leg_full, width_full = [], [], []
+volume_full, stress_full, disp_full = [], [], []
+
+start_time_total_time = time.time()
+
+for t in thickness:
+    for l in leg_length:
+        for w in width:
+            start_time = time.time()
+            print('Calculating thickness: ' + str(t) + ', leg_length: ' + str(l) + ', width: ' + str(w))
+
+            # --- Mise à jour de la géométrie paramétrique ---
+            sketch_2d = doc.getObject('Sketch')
+            sketch_bore_pos = doc.getObject('Sketch001')
+            sketch_bore_pos2 = doc.getObject('Sketch002')
+
+            sketch_2d.setDatum('leg_length', l)
+            sketch_2d.setDatum('thickness', t)
+            doc.getObject('Pad').Length = w
+            sketch_bore_pos.setDatum('bore_pos', (l - t) / 2 + t)
+            sketch_bore_pos2.setDatum('bore_pos2', (l - t) / 2 + t)
+            doc.recompute()
+
+            # --- Maillage (taille globale t/2, raffinement local t/10) ---
+            mesh = doc.getObject('FEMMeshGmsh')
+            mesh.CharacteristicLengthMax = t / 2
+            mesh_refinement = doc.getObject('MeshRegion')
+            mesh_refinement.CharacteristicLength = t / 10
+
+            gmsh = GmshTools(mesh)
+            error = gmsh.create_mesh()
+
+            analysis = doc.Analysis
+            fea = FemToolsCcx(analysis)
+
+            try:
+                fea.run()
+
+                # Vérifier que les résultats existent
+                if not hasattr(doc, 'CCX_Results') or doc.CCX_Results is None:
+                    print("ECHEC du calcul pour t=%s, l=%s, w=%s : pas de résultats." % (t, l, w))
+                    continue
+
+                results = doc.CCX_Results
+                max_vonMises = max(results.vonMises)
+                volume = doc.getObject('Body').Shape.Volume  # mm^3
+
+                # [EXTENSION] flèche maximale (mm) ; NaN si la propriété n'existe pas
+                try:
+                    max_disp = max(results.DisplacementLengths)
+                except Exception:
+                    max_disp = float('nan')
+
+                # On enregistre les données SEULEMENT si le calcul a réussi
+                thickness_full.append(t)
+                leg_full.append(l)
+                width_full.append(w)
+                stress_full.append(max_vonMises)
+                volume_full.append(volume)
+                disp_full.append(max_disp)
+
+                # Export VTU et capture d'écran
+                tag = '%s_%s_%s' % (t, l, w)
+                importVTKResults.export([results], os.path.join(RESULTS_DIR, 'result_' + tag + '.vtu'))
+
+                view = FreeCADGui.ActiveDocument.ActiveView
+                view.viewIsometric()
+                view.fitAll()
+                for obj in doc.Objects:
+                    obj.Visibility = 0
+                femresult.resulttools.show_result(results, result_type='Sabs', limit=None)
+                view.saveImage(os.path.join(RESULTS_DIR, 'Stress_' + tag + '.png'), 1920, 1080, 'Transparent')
+
+            except Exception as e:
+                print("ERREUR lors du calcul t=%s, l=%s, w=%s : %s" % (t, l, w, e))
+            finally:
+                # Nettoyage (s'exécute qu'il y ait eu une erreur ou non)
+                for obj_name in ['ccx_dat_file', 'Pipeline_CCX_Results', 'CCX_Results', 'CCX_Results_Mesh']:
+                    obj_to_remove = doc.getObject(obj_name)
+                    if obj_to_remove:
+                        doc.removeObject(obj_name)
+                doc.recompute()
+                end_time = time.time()
+                print('Elapsed time for run: ' + str(end_time - start_time) + 's, total time: '
+                      + str((end_time - start_time_total_time) / 60) + 'm')
+
+# --- Sauvegarde des fichiers texte à la fin ---
+print("Sauvegarde des fichiers .txt en cours...")
+np.savetxt(os.path.join(RESULTS_DIR, 'export_thickness.txt'), thickness_full, delimiter=',')
+np.savetxt(os.path.join(RESULTS_DIR, 'export_leg.txt'), leg_full, delimiter=',')
+np.savetxt(os.path.join(RESULTS_DIR, 'export_width.txt'), width_full, delimiter=',')
+np.savetxt(os.path.join(RESULTS_DIR, 'export_stress.txt'), stress_full, delimiter=',')
+np.savetxt(os.path.join(RESULTS_DIR, 'export_volume.txt'), volume_full, delimiter=',')
+
+# Colonnes : épaisseur, longueur, largeur, contrainte max (MPa), volume (mm^3), flèche max (mm)
+output_array = np.column_stack((thickness_full, leg_full, width_full, stress_full, volume_full, disp_full))
+np.savetxt(os.path.join(RESULTS_DIR, 'export_full.txt'), output_array, delimiter=',',
+           header='thickness_mm, leg_length_mm, width_mm, max_vonMises_MPa, volume_mm3, max_displacement_mm')
+
+print("Terminé ! Résultats dans :", RESULTS_DIR)
