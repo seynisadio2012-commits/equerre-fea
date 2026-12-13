@@ -95,7 +95,7 @@ equerre-fea/
 │   ├── parametric_calculation.FCMacro
 │   └── post_processing_results.py
 ├── results/
-│   ├── export_full.txt            (+ export_thickness.txt, export_leg.txt, ...)  
+│   ├── export_full.txt            (+ export_thickness.txt, export_leg.txt, ...)   
 │   └── post_processing/           (figures PNG + pareto_export.txt)
 ├── ansys/                         (captures ANSYS : conditions, déformée, von Mises, GIF)
 └── docs/
